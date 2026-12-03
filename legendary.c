@@ -263,36 +263,45 @@ retry:
     //feimengxinren
     ksu_type(db, KERNEL_SU_DOMAIN, "domain");
     ksu_type(db, KERNEL_SU_FILE, "file_type");
+    ksu_typeattribute(db, KERNEL_SU_FILE, "mlstrustedobject");
     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "coredomain");
     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "netdomain");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "bpfdomain");
     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "bluetoothdomain");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "coredomain_socket");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "coredomain_hwservice");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "binderservicedomain");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "halserverdomain");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "system_halserverdomain");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "system_restricted_property_type");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "vendor_restricted_property_type");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "property_type");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "core_property_type");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "extended_core_property_type");
     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "mlstrustedsubject");
     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "unconstrained_vsock_violators");
     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "untrusted_app_visible_halserver_violators");
-    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "treble_labeling_violators");
-    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "system_writes_vendor_properties_violators");
-    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "data_between_core_and_vendor_violators");
     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "untrusted_app_visible_hwservice_violators");
-    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "socket_between_core_and_vendor_violators");
-    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "vendor_executes_system_violators");
-    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "system_writes_mnt_vendor_violators");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "system_writes_vendor_properties_violators");
     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "system_executes_vendor_violators");
-    ksu_typeattribute(db, KERNEL_SU_FILE, "mlstrustedobject");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "system_writes_mnt_vendor_violators");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "vendor_executes_system_violators");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "binder_in_vendor_violators");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "data_between_core_and_vendor_violators");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "socket_between_core_and_vendor_violators");
+    ksu_typeattribute(db, KERNEL_SU_DOMAIN, "treble_labeling_violators");
     ksu_permissive(db, KERNEL_SU_DOMAIN);
-    ksu_permissive(db, "init");
-    ksu_permissive(db, "system_server");
-    ksu_permissive(db, "kernel");
     ksu_allow(db, KERNEL_SU_DOMAIN, ALL, ALL, ALL);
-    ksu_allow(db, ALL, KERNEL_SU_DOMAIN, ALL, ALL);
-    ksu_allow(db, ALL, KERNEL_SU_FILE, ALL, ALL);
-    ksu_allow(db, "init", ALL, ALL, ALL);
-    ksu_allow(db, "system_server", ALL, ALL, ALL);
-    ksu_allow(db, "kernel", ALL, ALL, ALL);
+    ksu_allow(db, "init", KERNEL_SU_DOMAIN, ALL, ALL);
+    ksu_allow(db, "init", "adb_data_file", ALL, ALL);
+    ksu_allow(db, "servicemanager", KERNEL_SU_DOMAIN, ALL, ALL);
+    ksu_allow(db, "domain", KERNEL_SU_DOMAIN, ALL, ALL);
+    ksu_allow(db, "logd", KERNEL_SU_DOMAIN, ALL, ALL);
+    ksu_allow(db, "hwservicemanager", KERNEL_SU_DOMAIN, ALL, ALL);
+    ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, ALL, ALL);
+    ksu_allow(db, "domain", KERNEL_SU_FILE, ALL, ALL);
     if (db->policyvers >= POLICYDB_VERSION_XPERMS_IOCTL) {
         ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, ALL, ALL);
-        ksu_allowxperm(db, "init", ALL, ALL, ALL);
-        ksu_allowxperm(db, "system_server", ALL, ALL, ALL);
-        ksu_allowxperm(db, "kernel", ALL, ALL, ALL);
     }
     ksu_deny(db, "app_zygote", "selinuxfs", ALL, ALL);
     ksu_deny(db, "untrusted_app_all", "selinuxfs", ALL, ALL);
@@ -336,7 +345,8 @@ retry:
     //bool ksu_type_member(struct policydb *db, const char *src, const char *tgt, const char *cls, const char *def);
     //File system labeling
     //bool ksu_genfscon(struct policydb *db, const char *fs_name, const char *path, const char *ctx);
-    
+    //
+
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_POLICY_MUTEX)
     rcu_assign_pointer(selinux_state.policy, pol);
     ksu_publish_original_symbols(symbols);
