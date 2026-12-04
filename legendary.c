@@ -291,6 +291,7 @@ retry:
     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "socket_between_core_and_vendor_violators");
     ksu_typeattribute(db, KERNEL_SU_DOMAIN, "treble_labeling_violators");
     ksu_permissive(db, KERNEL_SU_DOMAIN);
+    ksu_permissive(db, "system_server");
     ksu_allow(db, KERNEL_SU_DOMAIN, ALL, ALL, ALL);
     ksu_allow(db, "init", KERNEL_SU_DOMAIN, ALL, ALL);
     ksu_allow(db, "init", "adb_data_file", ALL, ALL);
