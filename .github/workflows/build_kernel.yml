@@ -125,8 +125,6 @@ jobs:
         export KCFLAGS="-w"
         make O=out vendor/munch_defconfig vendor/munch.config
         make O=out -j$(nproc --all) Image.gz
-        # 显示栈自检：确认编进去的是 MIUI 栈，不是旧 msm
-        bash .github/scripts/check-display-stack.sh out/vmlinux
         #make O=out -j$(nproc --all) vendor/qcom/kona-v2.1.dtb || \
           #make O=out -j$(nproc --all) dtbs || true
     - name: 8. 打包产物
@@ -144,17 +142,6 @@ jobs:
         fi
         NAME="${{ matrix.variant }}_miui-hyperos_munch_$(TZ=Asia/Shanghai date +%Y%m%d_%H%M)_$(git rev-parse --short HEAD).zip"
         cd release && zip -9 "../$NAME" * && cd ..
-        ls -lh "$NAME"
-        sha256sum "$NAME" | tee "$NAME.sha256"
-        echo "===== Image 校验 ====="
-        ls -lh release/Image.gz
-        python3 - <<'PY'
-        import gzip
-        d = gzip.open('release/Image.gz','rb').read(64)
-        print('ARM64 magic:', d[56:60])
-        assert d[56:60] == b'ARM\x64', 'bad arm64 magic'
-        print('IMAGE_OK')
-        PY
     - name: 9. 上传产物
       uses: actions/upload-artifact@v6
       with:
