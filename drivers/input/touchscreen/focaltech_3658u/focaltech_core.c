@@ -51,7 +51,7 @@ static void fts_game_mode_recovery(struct fts_ts_data *ts_data);
 #define CMD3 0x20 //TOUCH TOLERANCE
 #define CMD4 0x20 //TOUCH UP THRESHOLD
 #define CMD5 0x20 //TOUCH AIM SENSITIVITY
-#define CMD6 0x20 //TOUCH TAP Stability
+#define CMD6 0x20 //TOUCH TAP STABILITY
 #define ZERO 0x00
 #define ONE 0x01
 #define TWO 0x02
@@ -66,10 +66,10 @@ static void fts_game_mode_recovery(struct fts_ts_data *ts_data);
 void fts_reg_active(void)
 {
 	int ret;
-	fts_write_reg(FTS_PALM_EN, 0x00);
-	fts_write_reg(FTS_REG_CHARGER_MODE_EN, 0x00);
-	fts_write_reg(FTS_REG_GLOVE_MODE_EN, 0x01);
-	fts_write_reg(FTS_REG_ESDCHECK_DISABLE, 0x01);
+	fts_write_reg(FTS_PALM_EN, ZERO);
+	fts_write_reg(FTS_REG_CHARGER_MODE_EN, ZERO);
+	fts_write_reg(FTS_REG_GLOVE_MODE_EN, ONE);
+	fts_write_reg(FTS_REG_ESDCHECK_DISABLE, ONE);
 	{
 		u8 cmd[7];
 		cmd[0] = CMD0;
@@ -98,19 +98,19 @@ void fts_reg_idle(void)
 	{
 		u8 cmd[7];
 		cmd[0] = CMD0;
-		cmd[1] = ZERO;
-		cmd[2] = THREE;
-		cmd[3] = TEN;
-		cmd[4] = TEN;
-		cmd[5] = TEN;
-		cmd[6] = TEN;
+		cmd[1] = CMD1;
+		cmd[2] = CMD2;
+		cmd[3] = CMD3;
+		cmd[4] = CMD4;
+		cmd[5] = CMD5;
+		cmd[6] = CMD6;
 		fts_write(cmd, sizeof(cmd));
 	}
-	fts_data->glove_mode = false;
+	fts_data->glove_mode = true;
 	fts_data->charger_mode = false;
 	fts_data->palm_sensor_switch = 0;
-	fts_data->gamemode_enabled = false;
-	fts_data->is_expert_mode = false;
+	fts_data->gamemode_enabled = true;
+	fts_data->is_expert_mode = true;
 	FTS_INFO("idle state reg rewrite success");
 }
 int fts_wait_tp_to_valid(void)
