@@ -41,7 +41,7 @@ static DEFINE_IDR(zram_index_idr);
 static DEFINE_MUTEX(zram_index_mutex);
 
 static int zram_major;
-static const char *default_compressor = "zstd";
+static const char *default_compressor = "lz4";
 
 /* Module params (documentation at end) */
 static unsigned int num_devices = 1;
@@ -244,26 +244,20 @@ static ssize_t disksize_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	struct zram *zram = dev_to_zram(dev);
-	u64 forced_disksize = 8ULL * 1024 * 1024 * 1024; // 8GB
+	u64 forced_disksize = 6ULL * 1024 * 1024 * 1024; // 8GB
 
-	/* 
-	 * 🛡️ 究极热挂载拦截：当内核或系统首次试图查看 ZRAM 大小时，
-	 * 如果底层还没初始化，我们以最合规的顺序在此时将其物理拉起并焊死。
-	 */
 	if (!zram->disksize || !zram->comp) {
 		down_write(&zram->init_lock);
 		
-		/* 1. 确保算法强制写死为 zstd */
-		strlcpy(zram->compressor, "zstd", sizeof(zram->compressor));
+		strlcpy(zram->compressor, "lz4", sizeof(zram->compressor));
 		
-		/* 2. 在合规上下文安全分配 8GB 索引表格 */
 		if (zram_meta_alloc(zram, forced_disksize)) {
 			struct zcomp *forced_comp = zcomp_create(zram->compressor);
 			if (!IS_ERR(forced_comp)) {
 				zram->comp = forced_comp;
 				zram->disksize = forced_disksize;
 				set_capacity(zram->disk, zram->disksize >> SECTOR_SHIFT);
-				pr_info("zram: [SUCCESS] 8GB ZSTD dynamic injection running fine!\n");
+				pr_info("[SUCCESS] 6GB lz4 dynamic injection running fine!\n");
 			} else {
 				zram_meta_free(zram, forced_disksize);
 			}
@@ -1029,12 +1023,11 @@ static ssize_t comp_algorithm_show(struct device *dev,
 {
 	size_t sz;
 	struct zram *zram = dev_to_zram(dev);
-	u64 forced_disksize = 8ULL * 1024 * 1024 * 1024;
+	u64 forced_disksize = 6ULL * 1024 * 1024 * 1024;
 
-	/* 🛡️ 同步热挂载拦截：双保险，确保算法查询时也是完美挂载状态 */
 	if (!zram->disksize || !zram->comp) {
 		down_write(&zram->init_lock);
-		strlcpy(zram->compressor, "zstd", sizeof(zram->compressor));
+		strlcpy(zram->compressor, "lz4", sizeof(zram->compressor));
 		if (zram_meta_alloc(zram, forced_disksize)) {
 			struct zcomp *forced_comp = zcomp_create(zram->compressor);
 			if (!IS_ERR(forced_comp)) {
