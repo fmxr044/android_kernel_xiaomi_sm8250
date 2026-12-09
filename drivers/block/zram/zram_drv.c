@@ -41,7 +41,7 @@ static DEFINE_IDR(zram_index_idr);
 static DEFINE_MUTEX(zram_index_mutex);
 
 static int zram_major;
-static const char *default_compressor = "lz4";
+static const char *default_compressor = "lzo";
 
 /* Module params (documentation at end) */
 static unsigned int num_devices = 1;
@@ -249,7 +249,7 @@ static ssize_t disksize_show(struct device *dev,
 	if (!zram->disksize || !zram->comp) {
 		down_write(&zram->init_lock);
 		
-		strlcpy(zram->compressor, "lz4", sizeof(zram->compressor));
+		strlcpy(zram->compressor, "lzo", sizeof(zram->compressor));
 		
 		if (zram_meta_alloc(zram, forced_disksize)) {
 			struct zcomp *forced_comp = zcomp_create(zram->compressor);
@@ -257,7 +257,7 @@ static ssize_t disksize_show(struct device *dev,
 				zram->comp = forced_comp;
 				zram->disksize = forced_disksize;
 				set_capacity(zram->disk, zram->disksize >> SECTOR_SHIFT);
-				pr_info("[SUCCESS] 6GB lz4 dynamic injection running fine!\n");
+				pr_info("[SUCCESS] 6GB lzo dynamic injection running fine!\n");
 			} else {
 				zram_meta_free(zram, forced_disksize);
 			}
@@ -1027,7 +1027,7 @@ static ssize_t comp_algorithm_show(struct device *dev,
 
 	if (!zram->disksize || !zram->comp) {
 		down_write(&zram->init_lock);
-		strlcpy(zram->compressor, "lz4", sizeof(zram->compressor));
+		strlcpy(zram->compressor, "lzo", sizeof(zram->compressor));
 		if (zram_meta_alloc(zram, forced_disksize)) {
 			struct zcomp *forced_comp = zcomp_create(zram->compressor);
 			if (!IS_ERR(forced_comp)) {
