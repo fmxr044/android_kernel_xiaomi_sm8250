@@ -41,7 +41,7 @@ static DEFINE_IDR(zram_index_idr);
 static DEFINE_MUTEX(zram_index_mutex);
 
 static int zram_major;
-static const char *default_compressor = "lzo";
+static const char *default_compressor = "lz4";
 
 /* Module params (documentation at end) */
 static unsigned int num_devices = 1;
@@ -249,7 +249,7 @@ static ssize_t disksize_show(struct device *dev,
 	if (!zram->disksize || !zram->comp) {
 		down_write(&zram->init_lock);
 		
-		strlcpy(zram->compressor, "lzo", sizeof(zram->compressor));
+		strlcpy(zram->compressor, "lz4", sizeof(zram->compressor));
 		
 		if (zram_meta_alloc(zram, forced_disksize)) {
 			struct zcomp *forced_comp = zcomp_create(zram->compressor);
@@ -257,7 +257,7 @@ static ssize_t disksize_show(struct device *dev,
 				zram->comp = forced_comp;
 				zram->disksize = forced_disksize;
 				set_capacity(zram->disk, zram->disksize >> SECTOR_SHIFT);
-				pr_info("[SUCCESS] 6GB lzo dynamic injection running fine!\n");
+				pr_info("[SUCCESS] 6GB lz4 dynamic injection running fine!\n");
 			} else {
 				zram_meta_free(zram, forced_disksize);
 			}
@@ -1027,7 +1027,7 @@ static ssize_t comp_algorithm_show(struct device *dev,
 
 	if (!zram->disksize || !zram->comp) {
 		down_write(&zram->init_lock);
-		strlcpy(zram->compressor, "lzo", sizeof(zram->compressor));
+		strlcpy(zram->compressor, "lz4", sizeof(zram->compressor));
 		if (zram_meta_alloc(zram, forced_disksize)) {
 			struct zcomp *forced_comp = zcomp_create(zram->compressor);
 			if (!IS_ERR(forced_comp)) {
@@ -1928,44 +1928,44 @@ static ssize_t disksize_store(struct device *dev,
 static ssize_t reset_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t len)
 {
-	int ret;
-	unsigned short do_reset;
-	struct zram *zram;
-	struct block_device *bdev;
+	//int ret;
+	//unsigned short do_reset;
+	//struct zram *zram;
+	//struct block_device *bdev;
 
-	ret = kstrtou16(buf, 10, &do_reset);
-	if (ret)
-		return ret;
+	//ret = kstrtou16(buf, 10, &do_reset);
+	//if (ret)
+		//return ret;
 
-	if (!do_reset)
-		return -EINVAL;
+	//if (!do_reset)
+		//return -EINVAL;
 
-	zram = dev_to_zram(dev);
-	bdev = bdget_disk(zram->disk, 0);
-	if (!bdev)
-		return -ENOMEM;
+	//zram = dev_to_zram(dev);
+	//bdev = bdget_disk(zram->disk, 0);
+	//if (!bdev)
+		//return -ENOMEM;
 
-	mutex_lock(&bdev->bd_mutex);
+	//mutex_lock(&bdev->bd_mutex);
 	/* Do not reset an active device or claimed device */
-	if (bdev->bd_openers || zram->claim) {
-		mutex_unlock(&bdev->bd_mutex);
-		bdput(bdev);
-		return -EBUSY;
-	}
+	//if (bdev->bd_openers || zram->claim) {
+		//mutex_unlock(&bdev->bd_mutex);
+		//bdput(bdev);
+		//return -EBUSY;
+	//}
 
 	/* From now on, anyone can't open /dev/zram[0-9] */
-	zram->claim = true;
-	mutex_unlock(&bdev->bd_mutex);
+	//zram->claim = true;
+	//mutex_unlock(&bdev->bd_mutex);
 
 	/* Make sure all the pending I/O are finished */
-	fsync_bdev(bdev);
-	zram_reset_device(zram);
-	revalidate_disk(zram->disk);
-	bdput(bdev);
+	//fsync_bdev(bdev);
+	//zram_reset_device(zram);
+	//revalidate_disk(zram->disk);
+	//bdput(bdev);
 
-	mutex_lock(&bdev->bd_mutex);
-	zram->claim = false;
-	mutex_unlock(&bdev->bd_mutex);
+	//mutex_lock(&bdev->bd_mutex);
+	//zram->claim = false;
+	//mutex_unlock(&bdev->bd_mutex);
 
 	return len;
 }
