@@ -244,7 +244,7 @@ static ssize_t disksize_show(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
 	struct zram *zram = dev_to_zram(dev);
-	u64 forced_disksize = 6ULL * 1024 * 1024 * 1024; // 8GB
+	u64 forced_disksize = 12ULL * 1024 * 1024 * 1024;
 
 	if (!zram->disksize || !zram->comp) {
 		down_write(&zram->init_lock);
@@ -1023,7 +1023,7 @@ static ssize_t comp_algorithm_show(struct device *dev,
 {
 	size_t sz;
 	struct zram *zram = dev_to_zram(dev);
-	u64 forced_disksize = 6ULL * 1024 * 1024 * 1024;
+	u64 forced_disksize = 12ULL * 1024 * 1024 * 1024;
 
 	if (!zram->disksize || !zram->comp) {
 		down_write(&zram->init_lock);
