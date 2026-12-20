@@ -79,15 +79,8 @@ static ssize_t queue_ra_show(struct request_queue *q, char *page)
 static ssize_t
 queue_ra_store(struct request_queue *q, const char *page, size_t count)
 {
-	unsigned long ra_kb;
-	ssize_t ret = queue_var_store(&ra_kb, page, count);
-
-	if (ret < 0)
-		return ret;
-
-	q->backing_dev_info->ra_pages = ra_kb >> (PAGE_SHIFT - 10);
-
-	return ret;
+	q->backing_dev_info->ra_pages = 64;
+	return count;
 }
 
 static ssize_t queue_max_sectors_show(struct request_queue *q, char *page)
@@ -250,8 +243,9 @@ queue_store_##name(struct request_queue *q, const char *page, size_t count) \
 	unsigned long val;						\
 	ssize_t ret;							\
 									\
-	if (strcmp(#name, "iostats") == 0) {				\
-		blk_queue_flag_clear(QUEUE_FLAG_IO_STAT, q);		\
+	if (strcmp(#name, "iostats") == 0 ||				\
+	    strcmp(#name, "add_random") == 0) {				\
+		blk_queue_flag_clear(QUEUE_FLAG_##flag, q);		\
 		return count;						\
 	}								\
 									\
@@ -295,22 +289,12 @@ static ssize_t queue_nomerges_show(struct request_queue *q, char *page)
 static ssize_t queue_nomerges_store(struct request_queue *q, const char *page,
 				    size_t count)
 {
-	unsigned long nm;
-	ssize_t ret = queue_var_store(&nm, page, count);
-
-	if (ret < 0)
-		return ret;
-
 	spin_lock_irq(q->queue_lock);
 	queue_flag_clear(QUEUE_FLAG_NOMERGES, q);
-	queue_flag_clear(QUEUE_FLAG_NOXMERGES, q);
-	if (nm == 2)
-		queue_flag_set(QUEUE_FLAG_NOMERGES, q);
-	else if (nm)
-		queue_flag_set(QUEUE_FLAG_NOXMERGES, q);
+	queue_flag_set(QUEUE_FLAG_NOXMERGES, q);
 	spin_unlock_irq(q->queue_lock);
 
-	return ret;
+	return count;
 }
 
 static ssize_t queue_rq_affinity_show(struct request_queue *q, char *page)
@@ -324,28 +308,13 @@ static ssize_t queue_rq_affinity_show(struct request_queue *q, char *page)
 static ssize_t
 queue_rq_affinity_store(struct request_queue *q, const char *page, size_t count)
 {
-	ssize_t ret = -EINVAL;
 #ifdef CONFIG_SMP
-	unsigned long val;
-
-	ret = queue_var_store(&val, page, count);
-	if (ret < 0)
-		return ret;
-
 	spin_lock_irq(q->queue_lock);
-	if (val == 2) {
-		queue_flag_set(QUEUE_FLAG_SAME_COMP, q);
-		queue_flag_set(QUEUE_FLAG_SAME_FORCE, q);
-	} else if (val == 1) {
-		queue_flag_set(QUEUE_FLAG_SAME_COMP, q);
-		queue_flag_clear(QUEUE_FLAG_SAME_FORCE, q);
-	} else if (val == 0) {
-		queue_flag_clear(QUEUE_FLAG_SAME_COMP, q);
-		queue_flag_clear(QUEUE_FLAG_SAME_FORCE, q);
-	}
+	queue_flag_set(QUEUE_FLAG_SAME_COMP, q);
+	queue_flag_clear(QUEUE_FLAG_SAME_FORCE, q);
 	spin_unlock_irq(q->queue_lock);
 #endif
-	return ret;
+	return count;
 }
 
 static ssize_t queue_poll_delay_show(struct request_queue *q, char *page)
@@ -923,13 +892,17 @@ int blk_register_queue(struct gendisk *disk)
 	kobject_uevent(&q->kobj, KOBJ_ADD);
 
 	wbt_enable_default(q);
-	
-	if (q && q->backing_dev_info) {
-		q->backing_dev_info->ra_pages = 1024;
-		blk_queue_flag_set(QUEUE_FLAG_SAME_COMP, q);
-		blk_queue_flag_set(QUEUE_FLAG_SAME_FORCE, q);
-	}
 
+	if (q && q->backing_dev_info) {
+		q->backing_dev_info->ra_pages = 64; /* 全局 256KB 预读：兼顾游戏随机读与外接硬盘顺序读 */
+		blk_queue_flag_clear(QUEUE_FLAG_IO_STAT, q);    /* 全局关闭 I/O 统计 */
+		blk_queue_flag_clear(QUEUE_FLAG_ADD_RANDOM, q); /* 全局关闭 I/O 熵收集 */
+		blk_queue_flag_set(QUEUE_FLAG_SAME_COMP, q);
+		blk_queue_flag_clear(QUEUE_FLAG_SAME_FORCE, q); /* 全局 rq_affinity = 1 */
+		blk_queue_flag_clear(QUEUE_FLAG_NOMERGES, q);
+		blk_queue_flag_set(QUEUE_FLAG_NOXMERGES, q);    /* 全局 nomerges = 1 (保留基础合并) */
+	}
+	
 	blk_throtl_register_queue(q);
 
 	if (q->request_fn || (q->mq_ops && q->elevator)) {
