@@ -48,21 +48,12 @@ static void fts_game_mode_recovery(struct fts_ts_data *ts_data);
 #define CMD0 0xc1 //GAME MODE REG
 #define CMD1 0x01 //GAME MODE SWITCH
 #define CMD2 0x1E //TOUCH REPORT RATE
-#define CMD3 0x20 //TOUCH TOLERANCE
-#define CMD4 0x20 //TOUCH UP THRESHOLD
-#define CMD5 0x20 //TOUCH AIM SENSITIVITY
-#define CMD6 0x20 //TOUCH TAP STABILITY
+#define CMD3 0x14 //TOUCH TOLERANCE
+#define CMD4 0x14 //TOUCH UP THRESHOLD
+#define CMD5 0x14 //TOUCH AIM SENSITIVITY
+#define CMD6 0x14 //TOUCH TAP STABILITY
 #define ZERO 0x00
 #define ONE 0x01
-#define TWO 0x02
-#define THREE 0x03
-#define FOUR 0x04
-#define FIVE 0x05
-#define SIX 0x06
-#define SEVEN 0x07
-#define EIGHT 0x08
-#define NINE 0x09
-#define TEN 0x0a
 void fts_reg_active(void)
 {
 	int ret;
@@ -70,6 +61,8 @@ void fts_reg_active(void)
 	fts_write_reg(FTS_REG_CHARGER_MODE_EN, ZERO);
 	fts_write_reg(FTS_REG_GLOVE_MODE_EN, ONE);
 	fts_write_reg(FTS_REG_ESDCHECK_DISABLE, ONE);
+	fts_write_reg(FTS_REG_EDGE_FILTER_LEVEL, ZERO);
+	fts_write_reg(FTS_REG_MONITOR_MODE, ZERO);
 	{
 		u8 cmd[7];
 		cmd[0] = CMD0;
@@ -95,6 +88,8 @@ void fts_reg_idle(void)
 	fts_write_reg(FTS_REG_CHARGER_MODE_EN, ZERO);
 	fts_write_reg(FTS_REG_GLOVE_MODE_EN, ONE);
 	fts_write_reg(FTS_REG_ESDCHECK_DISABLE, ONE);
+	fts_write_reg(FTS_REG_EDGE_FILTER_LEVEL, ZERO);
+	fts_write_reg(FTS_REG_MONITOR_MODE, ZERO);
 	{
 		u8 cmd[7];
 		cmd[0] = CMD0;
@@ -1364,7 +1359,7 @@ static void fts_power_supply_work(struct work_struct *work)
 	}
 #endif
 	pm_stay_awake(ts_data->dev);
-	fts_write_reg(FTS_REG_CHARGER_MODE_EN, 0x00);
+	fts_write_reg(FTS_REG_CHARGER_MODE_EN, ZERO);
 	ts_data->charger_mode = false;
 	pm_relax(ts_data->dev);
 }
@@ -1649,14 +1644,14 @@ static void fts_read_palm_data(u8 reg_value)
 }
 static int fts_palm_sensor_cmd(int value)
 {
-	fts_write_reg(FTS_PALM_EN, 0x00);
-	FTS_INFO("fts_palm_sensor_cmd called and reg rewrite success");
+	fts_write_reg(FTS_PALM_EN, ZERO);
+	FTS_INFO("fts_palm_sensor_cmd called and reg rewrite success keep disabled");
 	return 0;
 }
 static int fts_palm_sensor_write(int value)
 {
-	fts_write_reg(FTS_PALM_EN, 0x00);
-	FTS_INFO("fts_palm_sensor_write called and reg rewrite success");
+	fts_write_reg(FTS_PALM_EN, ZERO);
+	FTS_INFO("fts_palm_sensor_write called and reg rewrite success keep disabled");
 	return 0;
 }
 static u8 fts_panel_vendor_read(void)
@@ -1756,14 +1751,10 @@ static void fts_config_game_mode_cmd(struct fts_ts_data *ts_data, u8 *cmd,
 	if (is_expert_mode) {
 		temp_value =
 			xiaomi_touch_interfaces.touch_mode[Touch_Expert_Mode][SET_CUR_VALUE];
-		cmd[3] = (u8)(*(pdata->touch_expert_array +
-				(temp_value - 1) * 4));
-		cmd[4] = (u8)(*(pdata->touch_expert_array +
-				(temp_value - 1) * 4 + 1));
-		cmd[5] = (u8)(*(pdata->touch_expert_array +
-				(temp_value - 1) * 4 + 2));
-		cmd[6] = (u8)(*(pdata->touch_expert_array +
-				(temp_value - 1) * 4 + 3));
+		cmd[3] = (u8)(*(pdata->touch_expert_array + (temp_value - 1) * 4));
+		cmd[4] = (u8)(*(pdata->touch_expert_array + (temp_value - 1) * 4 + 1));
+		cmd[5] = (u8)(*(pdata->touch_expert_array + (temp_value - 1) * 4 + 2));
+		cmd[6] = (u8)(*(pdata->touch_expert_array + (temp_value - 1) * 4 + 3));
 	} else {
 		temp_value = xiaomi_touch_interfaces.touch_mode[Touch_Tolerance][SET_CUR_VALUE];
 		cmd[3] = (u8)(*(pdata->touch_range_array + temp_value - 1));
