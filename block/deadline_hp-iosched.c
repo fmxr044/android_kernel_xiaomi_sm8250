@@ -1,24 +1,3 @@
-/*
- *  deadline_hp - read-priority IO scheduler for gaming workloads.
- *
- *  Based on Jens Axboe's deadline elevator (single-queue interface),
- *  retuned for game workloads where reads dominate and latency matters.
- *
- *  Design goals vs. stock deadline:
- *    - Reads always win dispatch priority while a read backlog exists.
- *    - A read request is dispatched within ~10ms of arrival (low read_expire).
- *    - Sequential reads are batched (large fifo_batch) for UFS throughput.
- *    - Front merges are intentionally DISABLED: UFS presents deep,
- *      parallel hardware queues, so merging adjacent requests serializes
- *      work that the device could process in parallel, and the rbtree
- *      churn (del+reinsert under queue lock) costs CPU for no gain.
- *    - Writes are NOT starved forever: after `writes_starved` read batches,
- *      one write batch is served. This keeps journal/fsync from being
- *      postponed indefinitely (the original "read absolute priority" hack
- *      removed this and risked filesystem hangs under sustained reads).
- *
- *  Copyright (C) 2002 Jens Axboe <axboe@kernel.dk>
- */
 #include <linux/kernel.h>
 #include <linux/fs.h>
 #include <linux/blkdev.h>
@@ -30,31 +9,26 @@
 #include <linux/compiler.h>
 #include <linux/rbtree.h>
 
-/*
- * Tunables (game-tuned defaults)
- *   read_expire : very short -> reads never wait long.
- *   write_expire: kept short-ish; writes mainly gated by writes_starved.
- *   writes_starved: generous -> reads keep priority, but writes DO get
- *                   a turn eventually (no permanent starvation).
- *   fifo_batch  : large -> sequential read streams batched for throughput.
- */
-static const int read_expire = (HZ * 10) / 1000;  /* ~10ms */
-static const int write_expire = 3 * HZ;               /* ~1s  */
-static const int writes_starved = 64;             /* read batches before a write batch */
-static const int fifo_batch = 256;                /* sequential requests per batch */
+static const int read_expire = HZ / 20;
+static const int write_expire = 2 * HZ;
+static const int writes_starved = 2;
+static const int read_batch = 8;
+static const int write_batch = 4;
 
 struct deadline_data {
-	struct rb_root sort_list[2];
+
+	struct rb_root sort_list[2];	
 	struct list_head fifo_list[2];
-
+	
 	struct request *next_rq[2];
-	unsigned int batching;		/* number of sequential requests made */
-	unsigned int starved;		/* times reads have starved writes */
-
-	/* tunables */
+	unsigned int batching;
+	unsigned int starved;
+	
 	int fifo_expire[2];
-	int fifo_batch;
-	int writes_starved;
+    int read_batch;
+    int write_batch;
+    int writes_starved;
+    int front_merges;
 };
 
 static inline struct rb_root *
@@ -77,7 +51,9 @@ deadline_latter_request(struct request *rq)
 static void
 deadline_add_rq_rb(struct deadline_data *dd, struct request *rq)
 {
-	elv_rb_add(deadline_rb_root(dd, rq), rq);
+	struct rb_root *root = deadline_rb_root(dd, rq);
+
+	elv_rb_add(root, rq);
 }
 
 static inline void
@@ -96,11 +72,11 @@ deadline_add_request(struct request_queue *q, struct request *rq)
 {
 	struct deadline_data *dd = q->elevator->elevator_data;
 	const int data_dir = rq_data_dir(rq);
-
+	
 	blk_req_zone_write_unlock(rq);
 
 	deadline_add_rq_rb(dd, rq);
-
+	
 	rq->fifo_time = jiffies + dd->fifo_expire[data_dir];
 	list_add_tail(&rq->queuelist, &dd->fifo_list[data_dir]);
 }
@@ -113,23 +89,45 @@ static void deadline_remove_request(struct request_queue *q, struct request *rq)
 	deadline_del_rq_rb(dd, rq);
 }
 
-/*
- * No scheduler-level merging. UFS has deep parallel hardware queues;
- * front merges would serialize independent requests and cost rbtree
- * churn under the queue lock. Back merges still happen in the block
- * layer's generic path (plug list), so nothing is lost for sequential
- * streams.
- */
 static enum elv_merge
 deadline_merge(struct request_queue *q, struct request **req, struct bio *bio)
 {
+	struct deadline_data *dd = q->elevator->elevator_data;
+	struct request *__rq;
+	
+	if (dd->front_merges) {
+		sector_t sector = bio_end_sector(bio);
+
+		__rq = elv_rb_find(&dd->sort_list[bio_data_dir(bio)], sector);
+		if (__rq) {
+			BUG_ON(sector != blk_rq_pos(__rq));
+
+			if (elv_bio_merge_ok(__rq, bio)) {
+				*req = __rq;
+				return ELEVATOR_FRONT_MERGE;
+			}
+		}
+	}
+
 	return ELEVATOR_NO_MERGE;
+}
+
+static void deadline_merged_request(struct request_queue *q,
+				    struct request *req, enum elv_merge type)
+{
+	struct deadline_data *dd = q->elevator->elevator_data;
+	
+	if (type == ELEVATOR_FRONT_MERGE) {
+		elv_rb_del(deadline_rb_root(dd, req), req);
+		deadline_add_rq_rb(dd, req);
+	}
 }
 
 static void
 deadline_merged_requests(struct request_queue *q, struct request *req,
 			 struct request *next)
 {
+
 	if (!list_empty(&req->queuelist) && !list_empty(&next->queuelist)) {
 		if (time_before((unsigned long)next->fifo_time,
 				(unsigned long)req->fifo_time)) {
@@ -137,17 +135,19 @@ deadline_merged_requests(struct request_queue *q, struct request *req,
 			req->fifo_time = next->fifo_time;
 		}
 	}
-
+	
 	deadline_remove_request(q, next);
 }
 
 static inline void
 deadline_move_to_dispatch(struct deadline_data *dd, struct request *rq)
 {
+	struct request_queue *q = rq->q;
+	
 	blk_req_zone_write_lock(rq);
 
-	deadline_remove_request(rq->q, rq);
-	elv_dispatch_add_tail(rq->q, rq);
+	deadline_remove_request(q, rq);
+	elv_dispatch_add_tail(q, rq);
 }
 
 static void
@@ -158,15 +158,18 @@ deadline_move_request(struct deadline_data *dd, struct request *rq)
 	dd->next_rq[READ] = NULL;
 	dd->next_rq[WRITE] = NULL;
 	dd->next_rq[data_dir] = deadline_latter_request(rq);
-
+	
 	deadline_move_to_dispatch(dd, rq);
 }
 
 static inline int deadline_check_fifo(struct deadline_data *dd, int ddir)
 {
 	struct request *rq = rq_entry_fifo(dd->fifo_list[ddir].next);
+	
+	if (time_after_eq(jiffies, (unsigned long)rq->fifo_time))
+		return 1;
 
-	return time_after_eq(jiffies, (unsigned long)rq->fifo_time);
+	return 0;
 }
 
 static struct request *
@@ -183,10 +186,11 @@ deadline_fifo_request(struct deadline_data *dd, int data_dir)
 	rq = rq_entry_fifo(dd->fifo_list[data_dir].next);
 	if (data_dir == READ || !blk_queue_is_zoned(rq->q))
 		return rq;
-
-	list_for_each_entry(rq, &dd->fifo_list[WRITE], queuelist)
+		
+	list_for_each_entry(rq, &dd->fifo_list[WRITE], queuelist) {
 		if (blk_req_can_dispatch_to_zone(rq))
 			return rq;
+	}
 
 	return NULL;
 }
@@ -215,12 +219,6 @@ deadline_next_request(struct deadline_data *dd, int data_dir)
 	return NULL;
 }
 
-/*
- * deadline_dispatch_requests: read-priority arbitration with a write
- * starvation guard. Reads keep priority while any read is queued, but a
- * write batch is served after `writes_starved` consecutive read batches so
- * background writes are not postponed forever.
- */
 static int deadline_dispatch_requests(struct request_queue *q, int force)
 {
 	struct deadline_data *dd = q->elevator->elevator_data;
@@ -229,53 +227,58 @@ static int deadline_dispatch_requests(struct request_queue *q, int force)
 	struct request *rq, *next_rq;
 	int data_dir;
 
-	/* continue an in-progress batch */
 	rq = deadline_next_request(dd, WRITE);
 	if (!rq)
 		rq = deadline_next_request(dd, READ);
 
-	if (rq && dd->batching < dd->fifo_batch)
+	if (rq && dd->batching <
+    (rq_data_dir(rq) == READ ?
+     READ_ONCE(dd->read_batch) :
+     READ_ONCE(dd->write_batch)))
 		goto dispatch_request;
-
-	/* start a new batch: pick direction */
+		
 	if (reads) {
 		BUG_ON(RB_EMPTY_ROOT(&dd->sort_list[READ]));
 
-		/* read priority, with a write starvation guard */
-		if (writes && dd->starved >= dd->writes_starved) {
-			dd->starved = 0;
-			data_dir = WRITE;
-			goto dispatch_find_request;
-		}
+		if (deadline_fifo_request(dd, WRITE) &&
+		    (dd->starved++ >= dd->writes_starved))
+			goto dispatch_writes;
 
-		dd->starved++;
 		data_dir = READ;
+
 		goto dispatch_find_request;
 	}
-
+	
 	if (writes) {
+dispatch_writes:
 		BUG_ON(RB_EMPTY_ROOT(&dd->sort_list[WRITE]));
 
 		dd->starved = 0;
+
 		data_dir = WRITE;
+
 		goto dispatch_find_request;
 	}
 
 	return 0;
 
 dispatch_find_request:
-	next_rq = deadline_next_request(dd, data_dir);
-	if (deadline_check_fifo(dd, data_dir) || !next_rq)
-		rq = deadline_fifo_request(dd, data_dir);
-	else
-		rq = next_rq;
 
+	next_rq = deadline_next_request(dd, data_dir);
+	if (deadline_check_fifo(dd, data_dir) || !next_rq) {
+	
+		rq = deadline_fifo_request(dd, data_dir);
+	} else {
+		rq = next_rq;
+	}
+	
 	if (!rq)
 		return 0;
 
 	dd->batching = 0;
 
 dispatch_request:
+
 	dd->batching++;
 	deadline_move_request(dd, rq);
 
@@ -321,7 +324,9 @@ static int deadline_init_queue(struct request_queue *q, struct elevator_type *e)
 	dd->fifo_expire[READ] = read_expire;
 	dd->fifo_expire[WRITE] = write_expire;
 	dd->writes_starved = writes_starved;
-	dd->fifo_batch = fifo_batch;
+	dd->front_merges = 1;
+	dd->read_batch = read_batch;
+    dd->write_batch = write_batch;
 
 	spin_lock_irq(q->queue_lock);
 	q->elevator = eq;
@@ -329,9 +334,6 @@ static int deadline_init_queue(struct request_queue *q, struct elevator_type *e)
 	return 0;
 }
 
-/*
- * sysfs
- */
 static ssize_t
 deadline_var_show(int var, char *page)
 {
@@ -358,7 +360,9 @@ static ssize_t __FUNC(struct elevator_queue *e, char *page)		\
 SHOW_FUNCTION(deadline_read_expire_show, dd->fifo_expire[READ], 1);
 SHOW_FUNCTION(deadline_write_expire_show, dd->fifo_expire[WRITE], 1);
 SHOW_FUNCTION(deadline_writes_starved_show, dd->writes_starved, 0);
-SHOW_FUNCTION(deadline_fifo_batch_show, dd->fifo_batch, 0);
+SHOW_FUNCTION(deadline_front_merges_show, dd->front_merges, 0);
+SHOW_FUNCTION(deadline_read_batch_show, dd->read_batch, 0);
+SHOW_FUNCTION(deadline_write_batch_show, dd->write_batch, 0);
 #undef SHOW_FUNCTION
 
 #define STORE_FUNCTION(__FUNC, __PTR, MIN, MAX, __CONV)			\
@@ -380,7 +384,9 @@ static ssize_t __FUNC(struct elevator_queue *e, const char *page, size_t count)	
 STORE_FUNCTION(deadline_read_expire_store, &dd->fifo_expire[READ], 0, INT_MAX, 1);
 STORE_FUNCTION(deadline_write_expire_store, &dd->fifo_expire[WRITE], 0, INT_MAX, 1);
 STORE_FUNCTION(deadline_writes_starved_store, &dd->writes_starved, INT_MIN, INT_MAX, 0);
-STORE_FUNCTION(deadline_fifo_batch_store, &dd->fifo_batch, 0, INT_MAX, 0);
+STORE_FUNCTION(deadline_front_merges_store, &dd->front_merges, 0, 1, 0);
+STORE_FUNCTION(deadline_read_batch_store, &dd->read_batch, 1, 1024, 0);
+STORE_FUNCTION(deadline_write_batch_store, &dd->write_batch, 1, 1024, 0);
 #undef STORE_FUNCTION
 
 #define DD_ATTR(name) \
@@ -390,13 +396,16 @@ static struct elv_fs_entry deadline_attrs[] = {
 	DD_ATTR(read_expire),
 	DD_ATTR(write_expire),
 	DD_ATTR(writes_starved),
-	DD_ATTR(fifo_batch),
+	DD_ATTR(front_merges),
+	DD_ATTR(read_batch),
+    DD_ATTR(write_batch),
 	__ATTR_NULL
 };
 
 static struct elevator_type iosched_deadline = {
 	.ops.sq = {
-		.elevator_merge_fn =		deadline_merge,
+		.elevator_merge_fn = 		deadline_merge,
+		.elevator_merged_fn =		deadline_merged_request,
 		.elevator_merge_req_fn =	deadline_merged_requests,
 		.elevator_dispatch_fn =		deadline_dispatch_requests,
 		.elevator_completed_req_fn =	deadline_completed_request,
@@ -425,6 +434,6 @@ static void __exit deadline_exit(void)
 module_init(deadline_init);
 module_exit(deadline_exit);
 
-MODULE_AUTHOR("Jens Axboe (retuned for gaming by user)");
+MODULE_AUTHOR("FMXR044");
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("deadline IO scheduler - read-priority gaming variant");
+MODULE_DESCRIPTION("deadline_hp IO scheduler");
