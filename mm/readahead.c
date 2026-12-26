@@ -277,7 +277,7 @@ static unsigned long get_next_ra_size(struct file_ra_state *ra,
 	unsigned long cur = ra->size;
 	unsigned long newsize;
 
-	if (cur < max / 16)
+	if (cur <= max / 4)
 		newsize = 4 * cur;
 	else
 		newsize = 2 * cur;
