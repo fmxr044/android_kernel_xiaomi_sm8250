@@ -12,7 +12,7 @@
 static const int read_expire = HZ / 20;
 static const int write_expire = 2 * HZ;
 static const int writes_starved = 2;
-static const int read_batch = 8;
+static const int read_batch = 16;
 static const int write_batch = 4;
 
 struct deadline_data {
