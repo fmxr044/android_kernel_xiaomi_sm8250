@@ -244,7 +244,7 @@ queue_store_##name(struct request_queue *q, const char *page, size_t count) \
 	ssize_t ret;							\
 									\
 	if (strcmp(#name, "iostats") == 0 ||				\
-	    strcmp(#name, "add_random") == 0) {				\
+	    strcmp(#name, "random") == 0) {				\
 		blk_queue_flag_clear(QUEUE_FLAG_##flag, q);		\
 		return count;						\
 	}								\
