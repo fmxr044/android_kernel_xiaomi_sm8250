@@ -255,7 +255,7 @@ retry:
     u32 seqno = (*latest_granting_ptr) + 1;
 #endif
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_POLICY_MUTEX)
-    symbols = ksu_prepare_original_symbols(db, &old_pol->policydb, seqno);
+    symbols = ksu_prepare_original_symbols(db, backup_sepolicy ? &backup_sepolicy->policydb : NULL, seqno);
     if (!symbols)
         pr_warn("failed to initialize original symbol metadata, use backup lookups\n");
 #endif
@@ -287,8 +287,6 @@ retry:
     ksu_allow(db, KERNEL_SU_DOMAIN, ALL, ALL, ALL);
     ksu_allow(db, "init", ALL, ALL, ALL);
     ksu_allow(db, "system_server", ALL, ALL, ALL);
-    //ksu_allow(db, "init", KERNEL_SU_DOMAIN, ALL, ALL);
-    //ksu_allow(db, "init", "adb_data_file", ALL, ALL);
     ksu_allow(db, "servicemanager", KERNEL_SU_DOMAIN, ALL, ALL);
     ksu_allow(db, "domain", KERNEL_SU_DOMAIN, ALL, ALL);
     ksu_allow(db, "logd", KERNEL_SU_DOMAIN, ALL, ALL);
@@ -296,8 +294,6 @@ retry:
     ksu_allow(db, "domain", KERNEL_SU_FILE, ALL, ALL);
     if (db->policyvers >= POLICYDB_VERSION_XPERMS_IOCTL) {
         ksu_allowxperm(db, KERNEL_SU_DOMAIN, ALL, ALL, ALL);
-        ksu_allowxperm(db, "init", ALL, ALL, ALL);
-        ksu_allowxperm(db, "system_server", ALL, ALL, ALL);
     }
     ksu_deny(db, "app_zygote", "selinuxfs", ALL, ALL);
     ksu_deny(db, "untrusted_app_all", "selinuxfs", ALL, ALL);
@@ -377,7 +373,7 @@ out_unlock:
         goto retry;
     }
 #endif
-    symbols = ksu_prepare_original_symbols(policydb_ptr, oldpolicydb, seqno);
+    symbols = ksu_prepare_original_symbols(policydb_ptr, backup_policydb, seqno);
     if (!symbols)
         pr_warn("failed to initialize original symbol metadata, use backup lookups\n");
 #if defined(KSU_COMPAT_USE_SELINUX_STATE) && !defined(SELINUX_POLICY_INSTEAD_SELINUX_SS)
